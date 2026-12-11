@@ -129,15 +129,16 @@ export function ViewerPhotoReview() {
     finally { setBusy(false); }
   }
 
-  return <section className="rounded-xl border border-zinc-700 bg-zinc-900 p-4 space-y-3 text-sm text-zinc-100" aria-label="Optional photo review">
-    <h2 className="font-semibold">Optional photo review</h2>
-    <p className="text-zinc-300">Join only if you want the stream administrator to see your participation and send you an optional photo request. The video remains available if you decline. A photo is not proof of identity.</p>
+  return <details open={pending || undefined} className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100">
+    <summary className="cursor-pointer font-medium">{pending ? "Photo verification requested (optional)" : user ? "Photo sharing settings" : "Join optional photo review"}</summary>
+    <div className="mt-3 space-y-3">
+    <p className="text-zinc-300">Join to receive optional photo requests from the stream administrator. You can decline and keep watching.</p>
     {!user ? <form onSubmit={join} className="space-y-2">
       <label className="flex gap-2 items-start"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> I agree to appear in the photo-review participant list. No camera or location access is requested by this feature.</label>
       {consent && <div className="flex flex-wrap gap-2">
         <input aria-label="Invited viewer email" type="email" required value={email} onChange={e => setEmail(e.target.value)} className="rounded bg-zinc-800 p-2" placeholder="Invited viewer email" autoComplete="username" />
         <input aria-label="Viewer password" type="password" required value={password} onChange={e => setPassword(e.target.value)} className="rounded bg-zinc-800 p-2" placeholder="Password" autoComplete="current-password" />
-        <button className={primary} disabled={busy}>Join voluntarily</button>
+        <button className={primary} disabled={busy}>Allow participation</button>
       </div>}
     </form> : <>
       <p>Joined as participant {uidLabel(uid)}.</p>
@@ -161,11 +162,12 @@ export function ViewerPhotoReview() {
         </div>
       </div>}
       {response && <p>{response.status === "submitted" ? "Photo submitted for manual review." : "Request declined."}</p>}
-      {!pending && !response && <p>No current photo request.</p>}
+      {!pending && !response && <p>Waiting for a request.</p>}
       <button className={secondary} disabled={busy} onClick={leave}>Leave and delete my submitted photo</button>
     </>}
     {error && <p role="alert" className="text-red-400 break-words">{error}</p>}
-  </section>;
+    </div>
+  </details>;
 }
 
 export function AdminPhotoReview() {
