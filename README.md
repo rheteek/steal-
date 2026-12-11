@@ -30,3 +30,10 @@ Client-side Firebase web config is still visible in browser requests at runtime,
 - The viewer voluntarily joins from the main page. The administrator can request a photo from the separate photo-review panel. The viewer chooses a file, previews it, and explicitly submits or declines. No camera access or location data is used by this feature.
 - Requests expire in five minutes. Clear the request and image after manual review; the viewer can also leave and delete their submission. Expiration does not automatically delete previously submitted photos. Do not use this as proof of identity.
 - Before production, test rules with the Firebase Emulator, implement a retention limit and scheduled deletion, and verify access isolation and disconnect/reconnect behavior. The existing location feature is separate and unchanged.
+
+## Shared video troubleshooting
+
+- Main page reads only `settings/video`; this exact path must have public read permission, while writes must remain restricted to the administrator UID. Do not grant global read/write access.
+- Publish the rules in the Realtime Database console for the exact database URL configured in Vercel. GitHub merges do not publish Firebase rules. Check App Check enforcement and authorized deployment configuration if reads still fail.
+- After publishing a public or unlisted embeddable YouTube URL, confirm the record exists at `settings/video`, then open the deployed root in a separate browser profile. The selected video is shared, but playback time is independent; autoplay may require muted playback or a user gesture.
+- Photo-review settings are collapsed when no request is pending. Participation, photo submission and location sharing remain voluntary. No changes to precise location collection were made.
