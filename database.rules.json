@@ -18,6 +18,71 @@
       "$visitId": {
         ".write": "(auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID') || (auth == null && !newData.exists()) || (auth == null && (!data.exists() || data.child('sessionId').val() === newData.child('sessionId').val()) && newData.hasChildren(['sessionId', 'page', 'source', 'location', 'joinedAt']) && newData.child('page').val() === '/' && (newData.child('source').val() === 'IP' || newData.child('source').val() === 'GPS') && newData.child('location').isString() && newData.child('location').val().length <= 300 && newData.child('joinedAt').isNumber())"
       }
+    },
+    "photoReview": {
+      "invited": {
+        ".read": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
+        ".write": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
+        "$uid": {
+          ".validate": "newData.val() === true"
+        }
+      },
+      "participants": {
+        ".read": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
+        "$uid": {
+          ".write": "(auth != null && auth.uid === $uid && root.child('photoReview/invited').child($uid).val() === true) && !newData.exists()",
+          "$connection": {
+            ".write": "auth != null && auth.uid === $uid && root.child('photoReview/invited').child($uid).val() === true",
+            ".validate": "newData.hasChildren(['joinedAt'])",
+            "joinedAt": {
+              ".validate": "newData.isNumber() && newData.val() <= now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      },
+      "requests": {
+        ".read": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid && root.child('photoReview/invited').child($uid).val() === true",
+          ".write": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
+          ".validate": "newData.hasChildren(['id','expiresAt']) && root.child('photoReview/invited').child($uid).val() === true && root.child('photoReview/participants').child($uid).exists() && !root.child('photoReview/responses').child($uid).exists()",
+          "id": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "expiresAt": {
+            ".validate": "newData.isNumber() && newData.val() > now && newData.val() <= now + 330000"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "responses": {
+        ".read": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid && root.child('photoReview/invited').child($uid).val() === true",
+          ".write": "(auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID' && !newData.exists()) || (auth != null && auth.uid === $uid && root.child('photoReview/invited').child($uid).val() === true && (!newData.exists() || (!data.exists() && root.child('photoReview/requests').child($uid).child('expiresAt').val() > now && newData.child('requestId').val() === root.child('photoReview/requests').child($uid).child('id').val())))",
+          ".validate": "newData.hasChildren(['requestId','status','submittedAt']) && ((newData.child('status').val() === 'submitted' && newData.child('photo').exists()) || (newData.child('status').val() === 'declined' && !newData.child('photo').exists()))",
+          "requestId": {
+            ".validate": "newData.isString()"
+          },
+          "status": {
+            ".validate": "newData.val() === 'submitted' || newData.val() === 'declined'"
+          },
+          "submittedAt": {
+            ".validate": "newData.isNumber() && newData.val() <= now && newData.val() >= now - 60000"
+          },
+          "photo": {
+            ".validate": "newData.isString() && newData.val().length <= 300000 && newData.val().beginsWith('data:image/jpeg;base64,')"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
     }
   }
 }

@@ -1,0 +1,220 @@
+import React, { useEffect, useState } from "react";
+import { getApp, getApps, initializeApp } from "firebase/app";
+import { getAuth, inMemoryPersistence, setPersistence, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { getDatabase, ref, onValue, onDisconnect, push, set, remove, update, serverTimestamp } from "firebase/database";
+import { db } from "./firebase";
+
+const root = "photoReview";
+const path = (kind, uid) => root + "/" + kind + (uid ? "/" + uid : "");
+const btn = "px-3 py-2 rounded-lg border text-sm font-semibold disabled:opacity-50";
+const primary = btn + " bg-blue-600 border-blue-600 text-white";
+const secondary = btn + " border-zinc-400";
+const uidLabel = uid => uid.slice(0, 8);
+
+function viewerServices() {
+  const name = "voluntary-photo-review";
+  const app = getApps().find(a => a.name === name) || initializeApp(getApp().options, name);
+  return { auth: getAuth(app), db: getDatabase(app) };
+}
+
+function useData(database, target, enabled, setError) {
+  const [value, setValue] = useState(null);
+  useEffect(() => {
+    setValue(null);
+    if (!enabled) return;
+    return onValue(ref(database, target), snap => setValue(snap.val()), e => setError(e.message));
+  }, [database, target, enabled, setError]);
+  return value;
+}
+
+// Decode only an explicitly selected image, resize it and discard embedded metadata.
+async function prepareImage(file) {
+  if (!file || !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024) {
+    throw new Error("Choose a JPEG, PNG or WebP image under 8 MB.");
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const ratio = Math.min(1, 640 / Math.max(img.width, img.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.width * ratio));
+    canvas.height = Math.max(1, Math.round(img.height * ratio));
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const result = canvas.toDataURL("image/jpeg", 0.65);
+    if (result.length > 300000) throw new Error("Image is too large after resizing. Choose a smaller image.");
+    return result;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export function ViewerPhotoReview() {
+  const [{ auth: viewerAuth, db: viewerDb }] = useState(viewerServices);
+  const [user, setUser] = useState(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [draft, setDraft] = useState(null);
+  const [now, setNow] = useState(Date.now());
+  const uid = user?.uid || "";
+  const request = useData(viewerDb, path("requests", uid), !!uid, setError);
+  const response = useData(viewerDb, path("responses", uid), !!uid, setError);
+  const pending = !!request && request.expiresAt > now && !response;
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => { setDraft(null); }, [request?.id, uid]);
+
+  useEffect(() => {
+    if (!uid) return;
+    let cancelled = false;
+    const entry = push(ref(viewerDb, path("participants", uid)));
+    const unsub = onValue(ref(viewerDb, ".info/connected"), async snap => {
+      if (!snap.val() || cancelled) return;
+      try {
+        await onDisconnect(entry).remove();
+        if (cancelled) { await onDisconnect(entry).cancel(); return; }
+        await set(entry, { joinedAt: serverTimestamp() });
+        if (cancelled) await remove(entry);
+      } catch (e) { if (!cancelled) setError(e.message); }
+    });
+    return () => {
+      cancelled = true;
+      unsub();
+      remove(entry).catch(() => {});
+    };
+  }, [viewerDb, uid]);
+
+  async function join(e) {
+    e.preventDefault();
+    if (!consent) return;
+    setBusy(true); setError("");
+    try {
+      await setPersistence(viewerAuth, inMemoryPersistence);
+      const result = await signInWithEmailAndPassword(viewerAuth, email.trim(), password);
+      setUser(result.user);
+      setPassword("");
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+
+  async function respond(status) {
+    if (!pending || (status === "submitted" && (!draft || draft.id !== request.id))) return;
+    setBusy(true); setError("");
+    try {
+      const record = { requestId: request.id, status, submittedAt: serverTimestamp() };
+      if (status === "submitted") record.photo = draft.photo;
+      await set(ref(viewerDb, path("responses", uid)), record);
+      setDraft(null);
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+
+  async function leave() {
+    setBusy(true); setError("");
+    try {
+      await remove(ref(viewerDb, path("responses", uid)));
+      await remove(ref(viewerDb, path("participants", uid)));
+      await signOut(viewerAuth);
+      setUser(null); setConsent(false); setDraft(null);
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+
+  return <section className="rounded-xl border border-zinc-700 bg-zinc-900 p-4 space-y-3 text-sm text-zinc-100" aria-label="Optional photo review">
+    <h2 className="font-semibold">Optional photo review</h2>
+    <p className="text-zinc-300">Join only if you want the stream administrator to see your participation and send you an optional photo request. The video remains available if you decline. A photo is not proof of identity.</p>
+    {!user ? <form onSubmit={join} className="space-y-2">
+      <label className="flex gap-2 items-start"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> I agree to appear in the photo-review participant list. No camera or location access is requested by this feature.</label>
+      {consent && <div className="flex flex-wrap gap-2">
+        <input aria-label="Invited viewer email" type="email" required value={email} onChange={e => setEmail(e.target.value)} className="rounded bg-zinc-800 p-2" placeholder="Invited viewer email" autoComplete="username" />
+        <input aria-label="Viewer password" type="password" required value={password} onChange={e => setPassword(e.target.value)} className="rounded bg-zinc-800 p-2" placeholder="Password" autoComplete="current-password" />
+        <button className={primary} disabled={busy}>Join voluntarily</button>
+      </div>}
+    </form> : <>
+      <p>Joined as participant {uidLabel(uid)}.</p>
+      {pending && <div className="space-y-2 border border-zinc-600 rounded-lg p-3">
+        <p>The administrator requested a photo. If you choose to submit one, the administrator can see and delete it. You may decline and continue watching.</p>
+        <label className="block">Choose a photo to preview
+          <input key={request.id} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} className="block mt-2 max-w-full" onChange={async e => {
+            const file = e.target.files?.[0];
+            setDraft(null); setError("");
+            if (!file) return;
+            setBusy(true);
+            try { setDraft({ id: request.id, photo: await prepareImage(file) }); }
+            catch (err) { setError(err.message); }
+            finally { setBusy(false); }
+          }} />
+        </label>
+        {draft?.id === request.id && <img src={draft.photo} alt="Your private preview" className="max-h-48 rounded" />}
+        <div className="flex flex-wrap gap-2">
+          <button className={primary} disabled={busy || draft?.id !== request.id} onClick={() => respond("submitted")}>Submit photo to administrator</button>
+          <button className={secondary} disabled={busy} onClick={() => respond("declined")}>Decline</button>
+        </div>
+      </div>}
+      {response && <p>{response.status === "submitted" ? "Photo submitted for manual review." : "Request declined."}</p>}
+      {!pending && !response && <p>No current photo request.</p>}
+      <button className={secondary} disabled={busy} onClick={leave}>Leave and delete my submitted photo</button>
+    </>}
+    {error && <p role="alert" className="text-red-400 break-words">{error}</p>}
+  </section>;
+}
+
+export function AdminPhotoReview() {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const participants = useData(db, path("participants"), true, setError) || {};
+  const requests = useData(db, path("requests"), true, setError) || {};
+  const responses = useData(db, path("responses"), true, setError) || {};
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const ids = Array.from(new Set([...Object.keys(participants), ...Object.keys(requests), ...Object.keys(responses)]));
+  async function act(uid, action) {
+    setBusy(true); setError("");
+    try {
+      if (action === "request") {
+        await set(ref(db, path("requests", uid)), {
+          id: push(ref(db, root)).key,
+          expiresAt: Date.now() + 5 * 60 * 1000
+        });
+      } else {
+        await update(ref(db, root), { ["requests/" + uid]: null, ["responses/" + uid]: null });
+      }
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  return <section className="bg-white rounded-xl border border-[#E4E6EB] p-4 space-y-3">
+    <h2 className="font-bold">Voluntary photo-review participants</h2>
+    <p className="text-xs text-zinc-600">Separate from location history. Only invited viewers who explicitly joined appear here. Requests expire after five minutes; clear photos after review. Photos do not establish identity.</p>
+    {error && <p role="alert" className="text-red-700 text-sm break-words">{error}</p>}
+    {!ids.length && <p className="text-sm text-zinc-500">No participants or requests.</p>}
+    {ids.map(uid => {
+      const online = !!participants[uid];
+      const request = requests[uid];
+      const response = responses[uid];
+      const pending = request && request.expiresAt > now && !response;
+      return <div key={uid} className="border rounded-lg p-3 space-y-2">
+        <div className="flex flex-wrap gap-2 items-center justify-between">
+          <span className="text-sm font-medium">Participant {uidLabel(uid)} · {online ? "Online" : "Offline"}</span>
+          <div className="flex gap-2 flex-wrap">
+            {online && !pending && !response && <button className={primary} disabled={busy} onClick={() => act(uid, "request")}>Request photo review</button>}
+            {(request || response) && <button className={secondary} disabled={busy} onClick={() => act(uid, "clear")}>Clear request &amp; image</button>}
+          </div>
+        </div>
+        <p className="text-xs text-zinc-600">{response ? (response.status === "submitted" ? "Submitted — manual review" : "Declined") : pending ? "Request pending" : request ? "Expired" : "No request"}</p>
+        {response?.status === "submitted" && typeof response.photo === "string" && response.photo.startsWith("data:image/jpeg;base64,") && <img src={response.photo} alt="Voluntarily submitted review photo" className="max-h-48 rounded" />}
+      </div>;
+    })}
+  </section>;
+}

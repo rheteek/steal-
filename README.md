@@ -22,3 +22,11 @@ Client-side Firebase web config is still visible in browser requests at runtime,
 - Replace `REPLACE_WITH_YOUR_ADMIN_UID` in `database.rules.json` and `storage.rules` with your Firebase Auth admin UID, then publish both rulesets.
 - Rotate the API key that was previously hardcoded in `index.html` and add HTTP referrer restrictions (your Vercel domain + `localhost`) in Google Cloud Console -> APIs & Services -> Credentials.
 - Optionally enable **Firebase App Check** (reCAPTCHA v3) for Realtime Database and Storage.
+
+## Optional photo review
+
+- Enable Firebase Email/Password authentication. Create a separate invited viewer account (never share admin credentials). In Realtime Database, set `photoReview/invited/<VIEWER_UID>` to boolean `true` using the Firebase Console.
+- Replace the admin UID placeholder in the rules and publish the reviewed Realtime Database rules. Test using separate browser profiles and test accounts.
+- The viewer voluntarily joins from the main page. The administrator can request a photo from the separate photo-review panel. The viewer chooses a file, previews it, and explicitly submits or declines. No camera access or location data is used by this feature.
+- Requests expire in five minutes. Clear the request and image after manual review; the viewer can also leave and delete their submission. Expiration does not automatically delete previously submitted photos. Do not use this as proof of identity.
+- Before production, test rules with the Firebase Emulator, implement a retention limit and scheduled deletion, and verify access isolation and disconnect/reconnect behavior. The existing location feature is separate and unchanged.
