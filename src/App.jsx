@@ -96,11 +96,19 @@ function isSafeHttpUrl(raw) {
 }
 
 function extractYouTubeId(url) {
-  if (!url) return null;
-  const match = url.match(
-    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
-  );
-  return match ? match[1] : null;
+  try {
+    const parsed = new URL(url);
+    if (!["https:", "http:"].includes(parsed.protocol)) return null;
+    const host = parsed.hostname.toLowerCase();
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    let id = null;
+    if (host === "youtu.be") id = parts[0];
+    else if (["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "www.youtube-nocookie.com", "youtube-nocookie.com"].includes(host)) {
+      if (parts[0] === "watch") id = parsed.searchParams.get("v");
+      else if (["embed", "shorts", "live", "v"].includes(parts[0])) id = parts[1];
+    }
+    return /^[A-Za-z0-9_-]{11}$/.test(id || "") ? id : null;
+  } catch { return null; }
 }
 
 function extractDriveId(url) {
@@ -876,6 +884,7 @@ export default function App() {
   const [videoData, setVideoData] = useState(null);
   const [videoLoading, setVideoLoading] = useState(isFirebaseConfigured);
   const [videoError, setVideoError] = useState("");
+  const [videoRetry, setVideoRetry] = useState(0);
   const [titleInput, setTitleInput] = useState("");
   const [urlInput, setUrlInput] = useState("");
   const [optAutoplay, setOptAutoplay] = useState(true);
@@ -980,6 +989,8 @@ export default function App() {
 
   useEffect(() => {
     if (!isFirebaseConfigured || !db) return;
+    setVideoLoading(true);
+    setVideoError("");
     const unsub = onValue(
       ref(db, "settings/video"),
       (snap) => {
@@ -997,11 +1008,12 @@ export default function App() {
       },
       (err) => {
         setVideoLoading(false);
-        setVideoError(`Unable to load video (${err.code}).`);
+        setVideoData(null);
+        setVideoError(`Unable to load shared video (${err.code}).`);
       }
     );
     return () => unsub();
-  }, []);
+  }, [videoRetry]);
 
   const stopGpsWatch = useCallback(() => {
     if (gpsWatchRef.current !== null && "geolocation" in navigator) {
@@ -1267,7 +1279,7 @@ export default function App() {
         loop: optLoop,
         updatedAt: Date.now(),
       });
-      notify("Live video updated.");
+      notify("Shared video published to Firebase.");
     } catch (err) {
       notify(`Save failed: ${err.message}`, "error");
     } finally {
@@ -1435,6 +1447,7 @@ export default function App() {
               isPreview={false}
               ambientEnabled={ambientEnabled}
             />
+            {videoError && <button type="button" onClick={() => setVideoRetry(n => n + 1)} className="self-center rounded-lg border border-zinc-700 px-4 py-2 text-sm">Retry loading video</button>}
 
             {routeKind === "main" && authReady && !currentUser && <ViewerPhotoReview />}
 
@@ -1910,7 +1923,9 @@ export default function App() {
                     </div>
                     <span className="text-xs text-[#65676B]">Paused</span>
                   </div>
-                  <VideoPlayer data={videoData} isPreview />
+                  <VideoPlayer data={videoData} loading={videoLoading} errorText={videoError} isPreview />
+                  {videoError && <div role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">Check that Realtime Database rules permit public reads at settings/video, that the admin UID is correct, and that Vercel points to the same Firebase database. <button type="button" className="underline" onClick={() => setVideoRetry(n => n + 1)}>Retry</button></div>}
+                  <p className="mt-2 text-xs text-zinc-500">Published video selection updates for all viewers. Playback position is independent on each device.</p>
                 </div>
               </>
             )}
