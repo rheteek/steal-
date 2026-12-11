@@ -3,31 +3,54 @@ import { getAuth } from "firebase/auth";
 import { getDatabase } from "firebase/database";
 import { getStorage } from "firebase/storage";
 
-const env = import.meta.env;
+function cleanEnv(value) {
+  if (typeof value !== "string") return "";
+  return value
+    .trim()
+    .replace(/,+$/, "")
+    .replace(/^["']|["']$/g, "")
+    .trim();
+}
 
+// Direct static import.meta.env.VITE_* lookups so Vite inlines values during production builds
 const firebaseConfig = {
-  apiKey: env.VITE_FIREBASE_API_KEY,
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
-  databaseURL: env.VITE_FIREBASE_DATABASE_URL,
-  projectId: env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: env.VITE_FIREBASE_APP_ID,
-  measurementId: env.VITE_FIREBASE_MEASUREMENT_ID,
+  apiKey: cleanEnv(import.meta.env.VITE_FIREBASE_API_KEY),
+  authDomain: cleanEnv(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN),
+  databaseURL: cleanEnv(import.meta.env.VITE_FIREBASE_DATABASE_URL),
+  projectId: cleanEnv(import.meta.env.VITE_FIREBASE_PROJECT_ID),
+  storageBucket: cleanEnv(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET),
+  messagingSenderId: cleanEnv(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID),
+  appId: cleanEnv(import.meta.env.VITE_FIREBASE_APP_ID),
+  measurementId: cleanEnv(import.meta.env.VITE_FIREBASE_MEASUREMENT_ID),
 };
 
-export const isFirebaseConfigured = Boolean(
-  firebaseConfig.apiKey &&
-    firebaseConfig.authDomain &&
-    firebaseConfig.databaseURL &&
-    firebaseConfig.projectId &&
-    firebaseConfig.storageBucket &&
-    firebaseConfig.messagingSenderId &&
-    firebaseConfig.appId
+const requiredEntries = [
+  ["VITE_FIREBASE_API_KEY", firebaseConfig.apiKey],
+  ["VITE_FIREBASE_AUTH_DOMAIN", firebaseConfig.authDomain],
+  ["VITE_FIREBASE_DATABASE_URL", firebaseConfig.databaseURL],
+  ["VITE_FIREBASE_PROJECT_ID", firebaseConfig.projectId],
+];
+
+const missingKeys = requiredEntries
+  .filter(([, val]) => !val)
+  .map(([key]) => key);
+
+export const isFirebaseConfigured = missingKeys.length === 0;
+
+if (!isFirebaseConfigured && typeof console !== "undefined") {
+  console.error(
+    "Missing required Vite/Vercel environment variables:",
+    missingKeys.join(", ")
+  );
+}
+
+const initConfig = Object.fromEntries(
+  Object.entries(firebaseConfig).filter(([, val]) => Boolean(val))
 );
 
-const app = isFirebaseConfigured ? initializeApp(firebaseConfig) : null;
+const app = isFirebaseConfigured ? initializeApp(initConfig) : null;
 
 export const auth = app ? getAuth(app) : null;
 export const db = app ? getDatabase(app) : null;
-export const storage = app ? getStorage(app) : null;
+export const storage =
+  app && firebaseConfig.storageBucket ? getStorage(app) : null;
