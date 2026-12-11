@@ -17,13 +17,13 @@ function viewerServices() {
   return { auth: getAuth(app), db: getDatabase(app) };
 }
 
-function useData(database, target, enabled, setError) {
+function useData(database, target, enabled, setError, retry = 0) {
   const [value, setValue] = useState(null);
   useEffect(() => {
     setValue(null);
     if (!enabled) return;
     return onValue(ref(database, target), snap => setValue(snap.val()), e => setError(e.message));
-  }, [database, target, enabled, setError]);
+  }, [database, target, enabled, setError, retry]);
   return value;
 }
 
@@ -56,6 +56,7 @@ async function prepareImage(file) {
 export function ViewerPhotoReview() {
   const [{ auth: viewerAuth, db: viewerDb }] = useState(viewerServices);
   const [user, setUser] = useState(null);
+  const invitedPage = new URLSearchParams(window.location.search).get("photoReview") === "invite";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [consent, setConsent] = useState(false);
@@ -130,6 +131,7 @@ export function ViewerPhotoReview() {
     finally { setBusy(false); }
   }
 
+  if (!user && !invitedPage) return null;
   return <>
     <details className="relative text-xs text-zinc-100">
       <summary className="cursor-pointer list-none rounded-full border border-zinc-700 bg-zinc-900 px-3 py-2">Photo sharing settings</summary>
@@ -150,7 +152,7 @@ export function ViewerPhotoReview() {
         {error && !pending && <p role="alert" className="text-red-400 break-words">{error}</p>}
       </div>
     </details>
-    {pending && <aside role="dialog" aria-modal="false" aria-label="Optional photo verification request" className="fixed bottom-4 right-4 z-[60] w-[min(360px,calc(100vw-2rem))] max-h-[85vh] overflow-auto rounded-2xl border border-zinc-600 bg-zinc-900 p-4 shadow-2xl space-y-3 text-sm text-zinc-100">
+    {pending && <aside role="dialog" aria-modal="false" aria-label="Optional photo verification request" className="fixed top-4 right-4 z-[60] w-[min(360px,calc(100vw-2rem))] max-h-[85vh] overflow-auto rounded-2xl border border-zinc-600 bg-zinc-900 p-4 shadow-2xl space-y-3 text-sm text-zinc-100">
       <h2 className="font-semibold text-base">Photo verification requested</h2>
       <p className="text-zinc-300">The stream administrator is asking you to share a photo. They can see and delete the submitted image. You can decline and continue watching.</p>
       {allowedRequest !== request.id ? <div className="flex gap-2">
@@ -182,10 +184,11 @@ export function ViewerPhotoReview() {
 export function AdminPhotoReview() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [now, setNow] = useState(Date.now());
-  const participants = useData(db, path("participants"), true, setError) || {};
-  const requests = useData(db, path("requests"), true, setError) || {};
-  const responses = useData(db, path("responses"), true, setError) || {};
+  const participants = useData(db, path("participants"), true, setError, retry) || {};
+  const requests = useData(db, path("requests"), true, setError, retry) || {};
+  const responses = useData(db, path("responses"), true, setError, retry) || {};
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -208,8 +211,8 @@ export function AdminPhotoReview() {
   return <section className="bg-white rounded-xl border border-[#E4E6EB] p-4 space-y-3">
     <h2 className="font-bold">Active photo-review participants</h2>
     <p className="text-xs text-zinc-600">Separate from location history. Only invited viewers who explicitly joined appear here. Requests expire after five minutes; clear photos after review. Photos do not establish identity.</p>
-    {error && <p role="alert" className="text-red-700 text-sm break-words">{error}</p>}
-    {!ids.length && <p className="text-sm text-zinc-500">No participants or requests.</p>}
+    {error && <div role="alert" className="rounded-lg bg-red-50 p-3 text-red-800 text-sm space-y-2"><p>Photo review unavailable. { /permission.denied/i.test(error) ? "Check the deployed photoReview rules and administrator UID in Firebase." : error}</p><button type="button" className="underline" onClick={() => { setError(""); setRetry(n => n + 1); }}>Retry</button></div>}
+    {!error && !ids.length && <p className="text-sm text-zinc-500">No participants or requests. Invited participants must opt in before receiving photo requests.</p>}
     {ids.map(uid => {
       const online = !!participants[uid];
       const request = requests[uid];
