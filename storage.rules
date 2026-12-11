@@ -1,0 +1,11 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /videos/{allPaths=**} {
+      allow read: if true;
+      allow write: if request.auth != null
+                   && request.auth.uid == 'REPLACE_WITH_YOUR_ADMIN_UID'
+                   && request.resource.contentType.matches('video/.*');
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "rules": {
+    "settings": {
+      "video": {
+        ".read": true,
+        ".write": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'"
+      }
+    },
+    "presence": {
+      ".read": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
+      "$sessionId": {
+        ".write": "(auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID' && !newData.exists()) || (auth == null && (!newData.exists() || (newData.hasChildren(['sessionId', 'page', 'source', 'location', 'joinedAt']) && newData.child('sessionId').val() === $sessionId && newData.child('page').val() === '/' && (newData.child('source').val() === 'IP' || newData.child('source').val() === 'GPS') && newData.child('location').isString() && newData.child('location').val().length <= 300 && newData.child('joinedAt').isNumber())))"
+      }
+    },
+    "locationHistory": {
+      ".read": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
+      ".write": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
+      "$visitId": {
+        ".write": "(auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID') || (auth == null && !newData.exists()) || (auth == null && (!data.exists() || data.child('sessionId').val() === newData.child('sessionId').val()) && newData.hasChildren(['sessionId', 'page', 'source', 'location', 'joinedAt']) && newData.child('page').val() === '/' && (newData.child('source').val() === 'IP' || newData.child('source').val() === 'GPS') && newData.child('location').isString() && newData.child('location').val().length <= 300 && newData.child('joinedAt').isNumber())"
+      }
+    }
+  }
+}
