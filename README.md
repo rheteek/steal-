@@ -41,3 +41,9 @@ Client-side Firebase web config is still visible in browser requests at runtime,
 ## Photo request popup and local GPS diagnostic
 
 The viewer photo-sharing settings are in the video header. Invited viewers explicitly opt in, then receive an optional popup when the administrator clicks Verify in the active photo-review participants panel. Allow opens photo selection; the image is uploaded only after preview and explicit submission. The admin can clear it. The local GPS test in the admin dashboard displays the current device's coordinates and accuracy only, with no database writes. Existing remote location collection is unchanged. Deploy the reviewed photoReview rules with the actual admin UID, not open database rules. Build and live Firebase tests are still required.
+
+## Public player and invited photo review
+
+The normal public player no longer displays the photo-review login. Send an invited participant the main-page URL with `?photoReview=invite` to expose the voluntary participation form. After they opt in, the request appears at the top of the screen; explicit photo selection and submission are still required. The admin panel now reports missing permissions with a retry control.
+
+The standalone `firebase-public-video-photo-review.rules.json` is a restricted example for public video and invited photo review only. It intentionally omits location collection and other custom database nodes. Do not replace an existing ruleset blindly: review and merge only the relevant settings/video and photoReview sections in the Firebase Console. The example uses the supplied administrator UID. Existing GPS/visitor history implementation is unchanged. No live Firebase or build testing was performed.
