@@ -1,34 +1,40 @@
 {
   "rules": {
+    ".read": false,
+    ".write": false,
     "settings": {
       "video": {
         ".read": true,
-        ".write": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'"
+        ".write": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22'"
       }
     },
-    "presence": {
-      ".read": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
-      "$sessionId": {
-        ".write": "(auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID' && !newData.exists()) || (auth == null && (!newData.exists() || (newData.hasChildren(['sessionId', 'page', 'source', 'location', 'joinedAt']) && newData.child('sessionId').val() === $sessionId && newData.child('page').val() === '/' && (newData.child('source').val() === 'IP' || newData.child('source').val() === 'GPS') && newData.child('location').isString() && newData.child('location').val().length <= 300 && newData.child('joinedAt').isNumber())))"
-      }
-    },
-    "locationHistory": {
-      ".read": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
-      ".write": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
-      "$visitId": {
-        ".write": "(auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID') || (auth == null && !newData.exists()) || (auth == null && (!data.exists() || data.child('sessionId').val() === newData.child('sessionId').val()) && newData.hasChildren(['sessionId', 'page', 'source', 'location', 'joinedAt']) && newData.child('page').val() === '/' && (newData.child('source').val() === 'IP' || newData.child('source').val() === 'GPS') && newData.child('location').isString() && newData.child('location').val().length <= 300 && newData.child('joinedAt').isNumber())"
+    "viewerAnalytics": {
+      "online": {
+        ".read": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22'",
+        "$uid": {
+          ".write": "(auth != null && auth.token.firebase.sign_in_provider === 'anonymous' && auth.uid === $uid) || (auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22' && !newData.exists())",
+          ".validate": "newData.val() === true"
+        }
+      },
+      "daily": {
+        ".read": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22'",
+        "$day": {
+          ".read": "auth != null && auth.token.firebase.sign_in_provider === 'anonymous'",
+          ".write": "auth != null && auth.token.firebase.sign_in_provider === 'anonymous' && newData.exists()",
+          ".validate": "$day.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/) && newData.isNumber() && ((!data.exists() && newData.val() === 1) || (data.isNumber() && newData.val() === data.val() + 1)) && newData.val() <= 1000000"
+        }
       }
     },
     "photoReview": {
       "invited": {
-        ".read": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
-        ".write": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
+        ".read": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22'",
+        ".write": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22'",
         "$uid": {
           ".validate": "newData.val() === true"
         }
       },
       "participants": {
-        ".read": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
+        ".read": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22'",
         "$uid": {
           ".write": "(auth != null && auth.uid === $uid && root.child('photoReview/invited').child($uid).val() === true) && !newData.exists()",
           "$connection": {
@@ -44,10 +50,10 @@
         }
       },
       "requests": {
-        ".read": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
+        ".read": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22'",
         "$uid": {
           ".read": "auth != null && auth.uid === $uid && root.child('photoReview/invited').child($uid).val() === true",
-          ".write": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
+          ".write": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22'",
           ".validate": "newData.hasChildren(['id','expiresAt']) && root.child('photoReview/invited').child($uid).val() === true && root.child('photoReview/participants').child($uid).exists() && !root.child('photoReview/responses').child($uid).exists()",
           "id": {
             ".validate": "newData.isString() && newData.val().length <= 40"
@@ -61,10 +67,10 @@
         }
       },
       "responses": {
-        ".read": "auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID'",
+        ".read": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22'",
         "$uid": {
           ".read": "auth != null && auth.uid === $uid && root.child('photoReview/invited').child($uid).val() === true",
-          ".write": "(auth != null && auth.uid === 'REPLACE_WITH_YOUR_ADMIN_UID' && !newData.exists()) || (auth != null && auth.uid === $uid && root.child('photoReview/invited').child($uid).val() === true && (!newData.exists() || (!data.exists() && root.child('photoReview/requests').child($uid).child('expiresAt').val() > now && newData.child('requestId').val() === root.child('photoReview/requests').child($uid).child('id').val())))",
+          ".write": "(auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22' && !newData.exists()) || (auth != null && auth.uid === $uid && root.child('photoReview/invited').child($uid).val() === true && (!newData.exists() || (!data.exists() && root.child('photoReview/requests').child($uid).child('expiresAt').val() > now && newData.child('requestId').val() === root.child('photoReview/requests').child($uid).child('id').val())))",
           ".validate": "newData.hasChildren(['requestId','status','submittedAt']) && ((newData.child('status').val() === 'submitted' && newData.child('photo').exists()) || (newData.child('status').val() === 'declined' && !newData.child('photo').exists()))",
           "requestId": {
             ".validate": "newData.isString()"
@@ -83,6 +89,22 @@
           }
         }
       }
+    },
+    "presence": {
+      ".read": false,
+      ".write": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22' && !newData.exists()"
+    },
+    "locationHistory": {
+      ".read": false,
+      ".write": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22' && !newData.exists()"
+    },
+    "approvedViewers": {
+      ".read": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22'",
+      ".write": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22'"
+    },
+    "accessRequests": {
+      ".read": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22'",
+      ".write": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22'"
     }
   }
 }
