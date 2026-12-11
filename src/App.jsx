@@ -47,6 +47,7 @@ import {
   getDownloadURL,
 } from "firebase/storage";
 import { auth, db, storage, isFirebaseConfigured } from "./firebase";
+import { ViewerPhotoReview, AdminPhotoReview } from "./PhotoReview";
 
 const STORAGE_KEYS = {
   ambient: "stream_ambient_mode",
@@ -1435,6 +1436,8 @@ export default function App() {
               ambientEnabled={ambientEnabled}
             />
 
+            {routeKind === "main" && authReady && !currentUser && <ViewerPhotoReview />}
+
             {routeKind === "main" &&
               authReady &&
               !currentUser &&
@@ -1712,6 +1715,8 @@ export default function App() {
                     </div>
                   )}
                 </div>
+
+                <AdminPhotoReview />
 
                 <div className="bg-white rounded-xl border border-[#E4E6EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] p-4">
                   <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-[#E4E6EB]">
