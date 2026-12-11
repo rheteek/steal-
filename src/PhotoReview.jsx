@@ -62,6 +62,7 @@ export function ViewerPhotoReview() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState(null);
+  const [allowedRequest, setAllowedRequest] = useState(null);
   const [now, setNow] = useState(Date.now());
   const uid = user?.uid || "";
   const request = useData(viewerDb, path("requests", uid), !!uid, setError);
@@ -71,7 +72,7 @@ export function ViewerPhotoReview() {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  useEffect(() => { setDraft(null); }, [request?.id, uid]);
+  useEffect(() => { setDraft(null); setAllowedRequest(null); }, [request?.id, uid]);
 
   useEffect(() => {
     if (!uid) return;
@@ -129,21 +130,33 @@ export function ViewerPhotoReview() {
     finally { setBusy(false); }
   }
 
-  return <details open={pending || undefined} className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100">
-    <summary className="cursor-pointer font-medium">{pending ? "Photo verification requested (optional)" : user ? "Photo sharing settings" : "Join optional photo review"}</summary>
-    <div className="mt-3 space-y-3">
-    <p className="text-zinc-300">Join to receive optional photo requests from the stream administrator. You can decline and keep watching.</p>
-    {!user ? <form onSubmit={join} className="space-y-2">
-      <label className="flex gap-2 items-start"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> I agree to appear in the photo-review participant list. No camera or location access is requested by this feature.</label>
-      {consent && <div className="flex flex-wrap gap-2">
-        <input aria-label="Invited viewer email" type="email" required value={email} onChange={e => setEmail(e.target.value)} className="rounded bg-zinc-800 p-2" placeholder="Invited viewer email" autoComplete="username" />
-        <input aria-label="Viewer password" type="password" required value={password} onChange={e => setPassword(e.target.value)} className="rounded bg-zinc-800 p-2" placeholder="Password" autoComplete="current-password" />
-        <button className={primary} disabled={busy}>Allow participation</button>
-      </div>}
-    </form> : <>
-      <p>Joined as participant {uidLabel(uid)}.</p>
-      {pending && <div className="space-y-2 border border-zinc-600 rounded-lg p-3">
-        <p>The administrator requested a photo. If you choose to submit one, the administrator can see and delete it. You may decline and continue watching.</p>
+  return <>
+    <details className="relative text-xs text-zinc-100">
+      <summary className="cursor-pointer list-none rounded-full border border-zinc-700 bg-zinc-900 px-3 py-2">Photo sharing settings</summary>
+      <div className="absolute right-0 top-full z-40 mt-2 w-[min(320px,85vw)] rounded-xl border border-zinc-700 bg-zinc-900 p-4 shadow-xl space-y-3">
+        {!user ? <form onSubmit={join} className="space-y-3">
+          <p>Invited viewers can opt in to receive optional photo requests. Watching the video does not require joining.</p>
+          <label className="flex gap-2 items-start"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> I agree to appear in the photo-review participant list and receive photo requests from the stream administrator.</label>
+          {consent && <>
+            <input aria-label="Invited viewer email" type="email" required value={email} onChange={e => setEmail(e.target.value)} className="w-full rounded bg-zinc-800 p-2" placeholder="Invited viewer email" autoComplete="username" />
+            <input aria-label="Viewer password" type="password" required value={password} onChange={e => setPassword(e.target.value)} className="w-full rounded bg-zinc-800 p-2" placeholder="Password" autoComplete="current-password" />
+            <button className={primary} disabled={busy}>Allow participation</button>
+          </>}
+        </form> : <>
+          <p>Joined as participant {uidLabel(uid)}.</p>
+          <p>{response ? (response.status === "submitted" ? "Photo submitted for manual review." : "Request declined.") : pending ? "Photo request pending." : "Waiting for a request."}</p>
+          <button className={secondary} disabled={busy} onClick={leave}>Leave and delete my submitted photo</button>
+        </>}
+        {error && !pending && <p role="alert" className="text-red-400 break-words">{error}</p>}
+      </div>
+    </details>
+    {pending && <aside role="dialog" aria-modal="false" aria-label="Optional photo verification request" className="fixed bottom-4 right-4 z-[60] w-[min(360px,calc(100vw-2rem))] max-h-[85vh] overflow-auto rounded-2xl border border-zinc-600 bg-zinc-900 p-4 shadow-2xl space-y-3 text-sm text-zinc-100">
+      <h2 className="font-semibold text-base">Photo verification requested</h2>
+      <p className="text-zinc-300">The stream administrator is asking you to share a photo. They can see and delete the submitted image. You can decline and continue watching.</p>
+      {allowedRequest !== request.id ? <div className="flex gap-2">
+        <button type="button" className={primary} disabled={busy} onClick={() => setAllowedRequest(request.id)}>Allow</button>
+        <button type="button" className={secondary} disabled={busy} onClick={() => respond("declined")}>Decline</button>
+      </div> : <>
         <label className="block">Choose a photo to preview
           <input key={request.id} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} className="block mt-2 max-w-full" onChange={async e => {
             const file = e.target.files?.[0];
@@ -155,19 +168,15 @@ export function ViewerPhotoReview() {
             finally { setBusy(false); }
           }} />
         </label>
-        {draft?.id === request.id && <img src={draft.photo} alt="Your private preview" className="max-h-48 rounded" />}
+        {draft?.id === request.id && <img src={draft.photo} alt="Your private preview" className="max-h-40 rounded" />}
         <div className="flex flex-wrap gap-2">
-          <button className={primary} disabled={busy || draft?.id !== request.id} onClick={() => respond("submitted")}>Submit photo to administrator</button>
-          <button className={secondary} disabled={busy} onClick={() => respond("declined")}>Decline</button>
+          <button type="button" className={primary} disabled={busy || draft?.id !== request.id} onClick={() => respond("submitted")}>Submit photo to administrator</button>
+          <button type="button" className={secondary} disabled={busy} onClick={() => respond("declined")}>Decline</button>
         </div>
-      </div>}
-      {response && <p>{response.status === "submitted" ? "Photo submitted for manual review." : "Request declined."}</p>}
-      {!pending && !response && <p>Waiting for a request.</p>}
-      <button className={secondary} disabled={busy} onClick={leave}>Leave and delete my submitted photo</button>
-    </>}
-    {error && <p role="alert" className="text-red-400 break-words">{error}</p>}
-    </div>
-  </details>;
+      </>}
+      {error && <p role="alert" className="text-red-400 break-words">{error}</p>}
+    </aside>}
+  </>;
 }
 
 export function AdminPhotoReview() {
@@ -197,7 +206,7 @@ export function AdminPhotoReview() {
     finally { setBusy(false); }
   }
   return <section className="bg-white rounded-xl border border-[#E4E6EB] p-4 space-y-3">
-    <h2 className="font-bold">Voluntary photo-review participants</h2>
+    <h2 className="font-bold">Active photo-review participants</h2>
     <p className="text-xs text-zinc-600">Separate from location history. Only invited viewers who explicitly joined appear here. Requests expire after five minutes; clear photos after review. Photos do not establish identity.</p>
     {error && <p role="alert" className="text-red-700 text-sm break-words">{error}</p>}
     {!ids.length && <p className="text-sm text-zinc-500">No participants or requests.</p>}
@@ -210,7 +219,7 @@ export function AdminPhotoReview() {
         <div className="flex flex-wrap gap-2 items-center justify-between">
           <span className="text-sm font-medium">Participant {uidLabel(uid)} · {online ? "Online" : "Offline"}</span>
           <div className="flex gap-2 flex-wrap">
-            {online && !pending && !response && <button className={primary} disabled={busy} onClick={() => act(uid, "request")}>Request photo review</button>}
+            {online && !pending && !response && <button className={primary} disabled={busy} onClick={() => act(uid, "request")}>Verify (request photo)</button>}
             {(request || response) && <button className={secondary} disabled={busy} onClick={() => act(uid, "clear")}>Clear request &amp; image</button>}
           </div>
         </div>

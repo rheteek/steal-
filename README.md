@@ -37,3 +37,7 @@ Client-side Firebase web config is still visible in browser requests at runtime,
 - Publish the rules in the Realtime Database console for the exact database URL configured in Vercel. GitHub merges do not publish Firebase rules. Check App Check enforcement and authorized deployment configuration if reads still fail.
 - After publishing a public or unlisted embeddable YouTube URL, confirm the record exists at `settings/video`, then open the deployed root in a separate browser profile. The selected video is shared, but playback time is independent; autoplay may require muted playback or a user gesture.
 - Photo-review settings are collapsed when no request is pending. Participation, photo submission and location sharing remain voluntary. No changes to precise location collection were made.
+
+## Photo request popup and local GPS diagnostic
+
+The viewer photo-sharing settings are in the video header. Invited viewers explicitly opt in, then receive an optional popup when the administrator clicks Verify in the active photo-review participants panel. Allow opens photo selection; the image is uploaded only after preview and explicit submission. The admin can clear it. The local GPS test in the admin dashboard displays the current device's coordinates and accuracy only, with no database writes. Existing remote location collection is unchanged. Deploy the reviewed photoReview rules with the actual admin UID, not open database rules. Build and live Firebase tests are still required.

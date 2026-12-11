@@ -310,6 +310,33 @@ async function fetchApproxIpLocation() {
   };
 }
 
+function LocalGpsTest() {
+  const [result, setResult] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  function test() {
+    setResult(null); setError("");
+    if (!window.isSecureContext || !navigator.geolocation) {
+      setError("GPS requires HTTPS and a browser with geolocation support."); return;
+    }
+    setBusy(true);
+    navigator.geolocation.getCurrentPosition(pos => {
+      setResult({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy });
+      setBusy(false);
+    }, err => {
+      setError(err.code === 1 ? "Location permission denied. Check browser and OS permissions." : err.code === 2 ? "Location unavailable on this device." : "Location request timed out.");
+      setBusy(false);
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  }
+  return <section className="bg-white rounded-xl border border-[#E4E6EB] p-4 space-y-2">
+    <h2 className="font-bold">Test this device's GPS</h2>
+    <p className="text-xs text-zinc-600">One-time local diagnostic. Coordinates are displayed only here, not saved or transmitted by this test.</p>
+    <button type="button" disabled={busy} onClick={test} className="rounded-lg bg-blue-600 px-3 py-2 text-white text-sm disabled:opacity-50">{busy ? "Checking GPS..." : "Check my location"}</button>
+    {result && <div className="text-sm">Latitude: {result.lat.toFixed(6)} · Longitude: {result.lng.toFixed(6)} · Accuracy: ±{Math.round(result.accuracy)} m</div>}
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+  </section>;
+}
+
 function VideoPlayer({
   data,
   loading = false,
@@ -1409,6 +1436,7 @@ export default function App() {
               )}
 
               <div className="flex items-center gap-2 ml-auto">
+                {routeKind === "main" && authReady && !currentUser && <ViewerPhotoReview />}
                 {routeKind === "main" && !currentUser && shareMode !== "off" && (
                   <button
                     type="button"
@@ -1449,7 +1477,7 @@ export default function App() {
             />
             {videoError && <button type="button" onClick={() => setVideoRetry(n => n + 1)} className="self-center rounded-lg border border-zinc-700 px-4 py-2 text-sm">Retry loading video</button>}
 
-            {routeKind === "main" && authReady && !currentUser && <ViewerPhotoReview />}
+
 
             {routeKind === "main" &&
               authReady &&
@@ -1729,6 +1757,7 @@ export default function App() {
                   )}
                 </div>
 
+                <LocalGpsTest />
                 <AdminPhotoReview />
 
                 <div className="bg-white rounded-xl border border-[#E4E6EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] p-4">
