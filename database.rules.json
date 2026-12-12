@@ -10,16 +10,12 @@
     },
     "viewerAnalytics": {
       "online": {
-        ".read": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22'",
-        "$uid": {
-          ".write": "(auth != null && auth.token.firebase.sign_in_provider === 'anonymous' && auth.uid === $uid) || (auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22' && !newData.exists())",
-          ".validate": "newData.val() === true"
-        }
+        ".read": false,
+        ".write": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22' && !newData.exists()"
       },
       "daily": {
         ".read": "auth != null && auth.uid === 'h45YqHJVq5YVl5Y1JoUXMZchfB22'",
         "$day": {
-          ".read": "auth != null && auth.token.firebase.sign_in_provider === 'anonymous'",
           ".write": "auth != null && auth.token.firebase.sign_in_provider === 'anonymous' && newData.exists()",
           ".validate": "$day.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/) && newData.isNumber() && ((!data.exists() && newData.val() === 1) || (data.isNumber() && newData.val() === data.val() + 1)) && newData.val() <= 1000000"
         }
