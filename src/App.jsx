@@ -1,8 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   MapPin,
-  Navigation,
-  Globe,
   Video,
   Upload,
   Trash2,
@@ -17,22 +15,13 @@ import {
   Mail,
   Eye,
   EyeOff,
-  Clock,
-  Monitor,
-  Smartphone,
-  Users,
-  History,
   CheckCircle2,
   AlertCircle,
   X,
-  Copy,
-  Check,
   Link2,
   Type,
   FileVideo,
   Radio,
-  Map,
-  Crosshair,
   Tv,
 } from "lucide-react";
 import {
@@ -40,7 +29,7 @@ import {
   onAuthStateChanged,
   signOut,
 } from "firebase/auth";
-import { ref, set, remove, onValue, onDisconnect } from "firebase/database";
+import { ref, set, onValue } from "firebase/database";
 import {
   ref as storageRef,
   uploadBytesResumable,
@@ -125,50 +114,6 @@ function detectSourceType(url) {
   return "Direct Video";
 }
 
-function detectDevice() {
-  const ua = navigator.userAgent || "";
-  let os = "Desktop";
-  if (/Android/i.test(ua)) os = "Android";
-  else if (/iPhone|iPad|iPod/i.test(ua)) os = "iOS";
-  else if (/Windows/i.test(ua)) os = "Windows";
-  else if (/Mac/i.test(ua)) os = "macOS";
-  else if (/Linux/i.test(ua)) os = "Linux";
-
-  let browser = "Browser";
-  if (/EdgA?|Edge/i.test(ua)) browser = "Edge";
-  else if (/SamsungBrowser/i.test(ua)) browser = "Samsung Internet";
-  else if (/Chrome|CriOS/i.test(ua)) browser = "Chrome";
-  else if (/Firefox|FxiOS/i.test(ua)) browser = "Firefox";
-  else if (/Safari/i.test(ua)) browser = "Safari";
-  return `${os} • ${browser}`;
-}
-
-function isMobileDevice(deviceStr = "") {
-  return /Android|iOS|iPhone|iPad/i.test(deviceStr);
-}
-
-function formatElapsed(ts, now) {
-  if (!ts) return "Just now";
-  const secs = Math.max(0, Math.floor((now - ts) / 1000));
-  if (secs < 10) return "Just now";
-  if (secs < 60) return `${secs}s ago`;
-  const mins = Math.floor(secs / 60);
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ${mins % 60}m ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
-}
-
-function formatDateTime(ts) {
-  if (!ts) return "";
-  return new Date(ts).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
 function formatBytes(bytes) {
   if (!bytes) return "";
   const units = ["B", "KB", "MB", "GB"];
@@ -179,136 +124,6 @@ function formatBytes(bytes) {
     idx += 1;
   }
   return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
-}
-
-function isMainScreenRecord(item) {
-  return Boolean(item) && item.page === "/" && !item.isAdmin;
-}
-
-async function copyToClipboard(text) {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fallback below
-  }
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(area);
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
-async function reverseGeocode(lat, lng) {
-  try {
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
-        lat
-      )}&lon=${encodeURIComponent(lng)}&zoom=18`,
-      { headers: { Accept: "application/json" } }
-    );
-    if (res.ok) {
-      const d = await res.json();
-      const a = d.address || {};
-      const compact = [
-        a.road || a.neighbourhood || a.suburb || a.village,
-        a.city || a.town || a.county || a.state_district,
-        a.state,
-        a.country_code ? a.country_code.toUpperCase() : a.country,
-      ].filter(Boolean);
-      if (compact.length) return compact.join(", ");
-      if (d.display_name) return d.display_name;
-    }
-  } catch {
-    // Fallback below
-  }
-
-  try {
-    const res = await fetch(
-      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(
-        lat
-      )}&longitude=${encodeURIComponent(lng)}&localityLanguage=en`
-    );
-    if (res.ok) {
-      const d = await res.json();
-      const parts = [
-        d.locality || d.city,
-        d.principalSubdivision,
-        d.countryCode,
-      ].filter(Boolean);
-      if (parts.length) return parts.join(", ");
-    }
-  } catch {
-    // Fallback below
-  }
-
-  return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-}
-
-async function fetchApproxIpLocation() {
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Unknown";
-
-  try {
-    const r = await fetch("https://get.geojs.io/v1/ip/geo.json");
-    if (r.ok) {
-      const d = await r.json();
-      const parts = [d.city, d.region, d.country_code || d.country].filter(
-        Boolean
-      );
-      return {
-        source: "IP",
-        location: parts.length ? parts.join(", ") : `Timezone: ${tz}`,
-        lat: Number.isFinite(Number(d.latitude)) ? Number(d.latitude) : null,
-        lng: Number.isFinite(Number(d.longitude)) ? Number(d.longitude) : null,
-        accuracy: null,
-        timezone: d.timezone || tz,
-      };
-    }
-  } catch {
-    // Try secondary provider
-  }
-
-  try {
-    const r = await fetch("https://ipwho.is/");
-    if (r.ok) {
-      const d = await r.json();
-      if (d.success) {
-        const parts = [d.city, d.region, d.country_code || d.country].filter(
-          Boolean
-        );
-        return {
-          source: "IP",
-          location: parts.length ? parts.join(", ") : `Timezone: ${tz}`,
-          lat: Number.isFinite(Number(d.latitude)) ? Number(d.latitude) : null,
-          lng: Number.isFinite(Number(d.longitude)) ? Number(d.longitude) : null,
-          accuracy: null,
-          timezone: d.timezone?.id || tz,
-        };
-      }
-    }
-  } catch {
-    // Fall back to timezone
-  }
-
-  return {
-    source: "IP",
-    location: `Timezone: ${tz}`,
-    lat: null,
-    lng: null,
-    accuracy: null,
-    timezone: tz,
-  };
 }
 
 function LocalGpsTest() {
@@ -681,146 +496,6 @@ function ToggleSwitch({ checked, onChange, icon: Icon, label }) {
   );
 }
 
-function VisitorRow({
-  id,
-  item,
-  timeText,
-  isOnline,
-  onDelete,
-  copiedKey,
-  onCopy,
-}) {
-  const isGps = item?.source === "GPS";
-  const lat = Number(item?.lat);
-  const lng = Number(item?.lng);
-  const hasCoords =
-    item?.lat !== null &&
-    item?.lng !== null &&
-    item?.lat !== undefined &&
-    item?.lng !== undefined &&
-    Number.isFinite(lat) &&
-    Number.isFinite(lng);
-
-  const coordsString = hasCoords
-    ? `${lat.toFixed(5)}, ${lng.toFixed(5)}`
-    : null;
-  const rawId = (item?.sessionId || id || "")
-    .replace(/^[vh]_/, "")
-    .slice(0, 6)
-    .toUpperCase();
-  const DeviceIcon = isMobileDevice(item?.device) ? Smartphone : Monitor;
-  const rowKey = `${isOnline ? "live" : "hist"}_${id}`;
-  const isCopied = copiedKey === rowKey;
-
-  return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F7F8FA] hover:bg-[#F0F2F5] border border-[#E4E6EB] transition">
-      <div className="flex items-start gap-3 min-w-0 flex-1">
-        <div className="relative shrink-0 mt-0.5">
-          <div
-            className={`w-9 h-9 rounded-full flex items-center justify-center ${
-              isGps
-                ? "bg-[#E7F6EC] text-[#1B7A34]"
-                : "bg-[#E7F3FF] text-[#1877F2]"
-            }`}
-          >
-            {isGps ? (
-              <Navigation className="w-4 h-4" />
-            ) : (
-              <Globe className="w-4 h-4" />
-            )}
-          </div>
-          {isOnline && (
-            <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#31A24C] border-2 border-white" />
-          )}
-        </div>
-
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-sm font-semibold text-[#050505] break-words">
-              {item?.location || "Unknown Location"}
-            </span>
-            <span
-              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                isGps
-                  ? "bg-[#E7F6EC] text-[#1B7A34]"
-                  : "bg-[#FFF4E5] text-[#B45309]"
-              }`}
-            >
-              {isGps ? "GPS" : "IP"}
-            </span>
-          </div>
-
-          {coordsString && (
-            <div className="flex items-center gap-1 text-xs text-[#1877F2] font-mono">
-              <Crosshair className="w-3 h-3 shrink-0 text-[#65676B]" />
-              <span className="truncate">
-                {coordsString}
-                {Number.isFinite(Number(item?.accuracy)) &&
-                item.accuracy !== null
-                  ? ` (±${Math.round(Number(item.accuracy))}m)`
-                  : ""}
-              </span>
-              <button
-                type="button"
-                onClick={() => onCopy(coordsString, rowKey)}
-                title="Copy coordinates"
-                className="inline-flex items-center justify-center w-5 h-5 rounded text-[#65676B] hover:text-[#1877F2] hover:bg-[#E7F3FF] transition cursor-pointer shrink-0"
-              >
-                {isCopied ? (
-                  <Check className="w-3 h-3 text-[#1B7A34]" />
-                ) : (
-                  <Copy className="w-3 h-3" />
-                )}
-              </button>
-            </div>
-          )}
-
-          <div className="flex items-center gap-1.5 flex-wrap text-xs text-[#65676B]">
-            <DeviceIcon className="w-3.5 h-3.5 shrink-0" />
-            <span>{item?.device || "Unknown Device"}</span>
-            <span aria-hidden="true">•</span>
-            <span>#{rawId || "GUEST"}</span>
-          </div>
-        </div>
-      </div>
-
-      <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#E4E6EB] shrink-0">
-        <span className="inline-flex items-center gap-1 text-xs text-[#65676B] whitespace-nowrap">
-          <Clock className="w-3.5 h-3.5" />
-          {timeText}
-        </span>
-
-        <div className="flex items-center gap-1.5">
-          {hasCoords && (
-            <a
-              href={`https://www.google.com/maps?q=${encodeURIComponent(
-                lat
-              )},${encodeURIComponent(lng)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#E7F3FF] text-[#1877F2] hover:bg-[#DBEAFE] transition whitespace-nowrap"
-            >
-              <Map className="w-3.5 h-3.5" />
-              Map
-              <ExternalLink className="w-3 h-3" />
-            </a>
-          )}
-          {onDelete && (
-            <button
-              type="button"
-              onClick={() => onDelete(id)}
-              title="Remove record"
-              className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#E4E6EB] text-[#65676B] hover:bg-[#FEE2E2] hover:text-[#DC2626] transition cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function ConfirmModal({
   open,
   title,
@@ -923,10 +598,8 @@ export default function App() {
   const [uploadProgress, setUploadProgress] = useState(null);
   const fileInputRef = useRef(null);
 
-  const [nowTick, setNowTick] = useState(Date.now());
   const [confirmState, setConfirmState] = useState(null);
   const [toast, setToast] = useState(null);
-  const [copiedKey, setCopiedKey] = useState("");
   const toastTimerRef = useRef(null);
 
   const notify = useCallback((message, type = "success") => {
@@ -973,11 +646,6 @@ export default function App() {
       window.removeEventListener("hashchange", syncRoute);
     };
   }, [syncRoute]);
-
-  useEffect(() => {
-    const timer = setInterval(() => setNowTick(Date.now()), 15000);
-    return () => clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     return () => {
