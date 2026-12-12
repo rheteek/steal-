@@ -13,3 +13,7 @@ React + Vite + Firebase. Set VITE_FIREBASE_* environment variables in Vercel. Th
 Do not enable public access to photos or user records. Build and live Firebase/emulator verification are required before production. Existing custom database nodes not listed in the full rules will be denied by default.
 
 Automatic aggregate page views do not require a button. Privacy preferences (Do Not Track and Global Privacy Control) are respected. The previous online presence count has been retired. Photos are stored as compressed JPEG data strings in Realtime Database, not Cloud Storage.
+
+## Photo-review diagnostic
+
+Publish the matching database.rules.json before testing. In /admin, Test RTDB image storage writes a synthetic JPEG to an admin-only diagnostic path, reads it back, and deletes it. This does not test viewer permissions or the photo request end-to-end. The Verify control is disabled until an explicitly opted-in invited participant is connected. Use the displayed invitation link and a separate invited test account. No remote location collection is added.
