@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { getApp, getApps, initializeApp } from "firebase/app";
 import { getAuth, inMemoryPersistence, setPersistence, signInWithEmailAndPassword, signOut } from "firebase/auth";
-import { getDatabase, ref, onValue, onDisconnect, push, set, remove, update, serverTimestamp } from "firebase/database";
+import { getDatabase, ref, get, onValue, onDisconnect, push, set, remove, update, serverTimestamp } from "firebase/database";
 import { db } from "./firebase";
 
 const root = "photoReview";
@@ -102,6 +102,8 @@ export function ViewerPhotoReview() {
     try {
       await setPersistence(viewerAuth, inMemoryPersistence);
       const result = await signInWithEmailAndPassword(viewerAuth, email.trim(), password);
+      const invited = await get(ref(viewerDb, path("invited", result.user.uid)));
+      if (invited.val() !== true) { await signOut(viewerAuth); throw new Error("This test account has not been invited by the administrator."); }
       setUser(result.user);
       setPassword("");
     } catch (e) { setError(e.message); }
@@ -185,6 +187,9 @@ export function AdminPhotoReview() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [testStatus, setTestStatus] = useState("");
+  const [testBusy, setTestBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(Date.now());
   const participants = useData(db, path("participants"), true, setError, retry) || {};
   const requests = useData(db, path("requests"), true, setError, retry) || {};
@@ -208,11 +213,51 @@ export function AdminPhotoReview() {
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
+  async function testDatabase() {
+    setTestBusy(true); setTestStatus("");
+    const entry = push(ref(db, "adminDiagnostics"));
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 240; canvas.height = 96;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#e5e7eb"; ctx.fillRect(0, 0, 240, 96);
+      ctx.fillStyle = "#1d4ed8"; ctx.font = "bold 18px sans-serif";
+      ctx.fillText("RTDB TEST IMAGE", 20, 54);
+      const photo = canvas.toDataURL("image/jpeg", 0.65);
+      await set(entry, { photo });
+      const result = await get(entry);
+      if (result.child("photo").val() !== photo) throw new Error("Read-back did not match test image.");
+      await remove(entry);
+      setTestStatus("Passed: synthetic JPEG written, read back and deleted in Realtime Database.");
+    } catch (e) {
+      try { await remove(entry); } catch {}
+      setTestStatus("Test failed: " + e.message);
+    } finally { setTestBusy(false); }
+  }
+  async function copyInvitation() {
+    try {
+      await navigator.clipboard.writeText(window.location.origin + "/?photoReview=invite");
+      setCopied(true);
+    } catch { setError("Could not copy invitation link. Use the link shown below."); }
+  }
   return <section className="bg-white rounded-xl border border-[#E4E6EB] p-4 space-y-3">
     <h2 className="font-bold">Active photo-review participants</h2>
     <p className="text-xs text-zinc-600">Separate from location history. Only invited viewers who explicitly joined appear here. Requests expire after five minutes; clear photos after review. Photos do not establish identity.</p>
     {error && <div role="alert" className="rounded-lg bg-red-50 p-3 text-red-800 text-sm space-y-2"><p>Photo review unavailable. { /permission.denied/i.test(error) ? "Check the deployed photoReview rules and administrator UID in Firebase." : error}</p><button type="button" className="underline" onClick={() => { setError(""); setRetry(n => n + 1); }}>Retry</button></div>}
-    {!error && !ids.length && <p className="text-sm text-zinc-500">No participants or requests. Invited participants must opt in before receiving photo requests.</p>}
+    <div className="rounded-lg bg-zinc-100 p-3 space-y-2 text-sm">
+      <p className="font-semibold">Test the photo workflow</p>
+      <p className="text-xs">Use a separate invited test account. Enable Email/Password authentication, create the test account, and set its UID to true at photoReview/invited in Realtime Database. Open the invitation in a private browser and explicitly join.</p>
+      <a className="text-blue-700 underline break-all" href="/?photoReview=invite" target="_blank" rel="noreferrer">{window.location.origin}/?photoReview=invite</a>
+      <div className="flex gap-2 flex-wrap">
+        <button type="button" className={secondary} onClick={copyInvitation}>{copied ? "Copied" : "Copy invitation link"}</button>
+        <button type="button" className={secondary} disabled={testBusy} onClick={testDatabase}>{testBusy ? "Testing..." : "Test RTDB image storage"}</button>
+      </div>
+      {testStatus && <p role="status" className="text-xs break-words">{testStatus}</p>}
+    </div>
+    {!error && !ids.length && <div className="flex flex-wrap justify-between items-center gap-2 border rounded-lg p-3">
+      <p className="text-sm text-zinc-500">No consenting participant online. Verify is unavailable until someone joins.</p>
+      <button type="button" className={primary} disabled>Verify</button>
+    </div>}
     {ids.map(uid => {
       const online = !!participants[uid];
       const request = requests[uid];
@@ -222,7 +267,7 @@ export function AdminPhotoReview() {
         <div className="flex flex-wrap gap-2 items-center justify-between">
           <span className="text-sm font-medium">Participant {uidLabel(uid)} · {online ? "Online" : "Offline"}</span>
           <div className="flex gap-2 flex-wrap">
-            {online && !pending && !response && <button className={primary} disabled={busy} onClick={() => act(uid, "request")}>Verify (request photo)</button>}
+            <button type="button" className={primary} disabled={busy || !online || !!pending || !!response} onClick={() => act(uid, "request")}>Verify (request photo)</button>
             {(request || response) && <button className={secondary} disabled={busy} onClick={() => act(uid, "clear")}>Clear request &amp; image</button>}
           </div>
         </div>
