@@ -48,6 +48,7 @@ import {
 } from "firebase/storage";
 import { auth, db, storage, isFirebaseConfigured } from "./firebase";
 import { ViewerPhotoReview, AdminPhotoReview } from "./PhotoReview";
+import { ViewerCountOptIn, AdminViewerCounts } from "./ViewerCounts";
 
 const STORAGE_KEYS = {
   ambient: "stream_ambient_mode",
@@ -922,20 +923,6 @@ export default function App() {
   const [uploadProgress, setUploadProgress] = useState(null);
   const fileInputRef = useRef(null);
 
-  const [presenceRaw, setPresenceRaw] = useState(null);
-  const [historyRaw, setHistoryRaw] = useState(null);
-  const [presenceError, setPresenceError] = useState("");
-  const [historyError, setHistoryError] = useState("");
-
-  // Explicit opt-in consent state for main-page visitors: "prompt" | "ip" | "gps" | "off"
-  const [consentChoice, setConsentChoice] = useState(() =>
-    safeStorageGet(window.sessionStorage, STORAGE_KEYS.consent, "prompt")
-  );
-  const [shareMode, setShareMode] = useState("off");
-  const [locBusy, setLocBusy] = useState(false);
-  const latestLocationRef = useRef(null);
-  const gpsWatchRef = useRef(null);
-
   const [nowTick, setNowTick] = useState(Date.now());
   const [confirmState, setConfirmState] = useState(null);
   const [toast, setToast] = useState(null);
@@ -995,9 +982,6 @@ export default function App() {
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      if (gpsWatchRef.current !== null && "geolocation" in navigator) {
-        navigator.geolocation.clearWatch(gpsWatchRef.current);
-      }
     };
   }, []);
 
@@ -1006,10 +990,6 @@ export default function App() {
     const unsub = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
       setAuthReady(true);
-      if (user && db) {
-        remove(ref(db, `presence/${sessionId}`)).catch(() => {});
-        remove(ref(db, `locationHistory/${visitId}`)).catch(() => {});
-      }
     });
     return () => unsub();
   }, [sessionId, visitId]);
@@ -1041,224 +1021,6 @@ export default function App() {
     );
     return () => unsub();
   }, [videoRetry]);
-
-  const stopGpsWatch = useCallback(() => {
-    if (gpsWatchRef.current !== null && "geolocation" in navigator) {
-      navigator.geolocation.clearWatch(gpsWatchRef.current);
-      gpsWatchRef.current = null;
-    }
-  }, []);
-
-  const writeMainScreenLocation = useCallback(
-    async (locData) => {
-      if (!isFirebaseConfigured || !db) return;
-      if (!isMainRoute() || currentUser) return;
-
-      latestLocationRef.current = locData;
-      const payload = {
-        sessionId,
-        page: "/",
-        source: locData.source,
-        location: locData.location,
-        lat: locData.lat,
-        lng: locData.lng,
-        accuracy: locData.accuracy,
-        timezone:
-          locData.timezone ||
-          Intl.DateTimeFormat().resolvedOptions().timeZone ||
-          "",
-        device: detectDevice(),
-        joinedAt: Date.now(),
-      };
-
-      const myPresenceRef = ref(db, `presence/${sessionId}`);
-      const myHistoryRef = ref(db, `locationHistory/${visitId}`);
-
-      try {
-        await onDisconnect(myPresenceRef).remove();
-        await set(myPresenceRef, payload);
-        setShareMode(locData.source === "GPS" ? "gps" : "ip");
-      } catch {
-        // Blocked by RTDB rules
-      }
-
-      try {
-        await set(myHistoryRef, payload);
-      } catch {
-        // Blocked by RTDB rules
-      }
-    },
-    [currentUser, sessionId, visitId]
-  );
-
-  // Sync presence strictly on exact "/" route and only after the visitor opts in
-  useEffect(() => {
-    if (!isFirebaseConfigured || !db || !authReady) return;
-    const optedIn = consentChoice === "ip" || consentChoice === "gps";
-    const shouldSync = routeKind === "main" && !currentUser && optedIn;
-
-    if (!shouldSync) {
-      stopGpsWatch();
-      setShareMode("off");
-      remove(ref(db, `presence/${sessionId}`)).catch(() => {});
-      return;
-    }
-
-    let cancelled = false;
-    const unsub = onValue(ref(db, ".info/connected"), async (snap) => {
-      if (snap.val() !== true || cancelled || !isMainRoute()) return;
-      if (latestLocationRef.current) {
-        await writeMainScreenLocation(latestLocationRef.current);
-      } else if (consentChoice === "ip") {
-        const ipLoc = await fetchApproxIpLocation();
-        if (!cancelled) await writeMainScreenLocation(ipLoc);
-      }
-    });
-
-    const handleVisibility = () => {
-      if (
-        isMainRoute() &&
-        document.visibilityState === "visible" &&
-        latestLocationRef.current
-      ) {
-        writeMainScreenLocation(latestLocationRef.current);
-      }
-    };
-
-    const handlePageHide = () => {
-      if (isMainRoute()) {
-        remove(ref(db, `presence/${sessionId}`)).catch(() => {});
-      }
-    };
-
-    document.addEventListener("visibilitychange", handleVisibility);
-    window.addEventListener("pagehide", handlePageHide);
-
-    return () => {
-      cancelled = true;
-      unsub();
-      stopGpsWatch();
-      document.removeEventListener("visibilitychange", handleVisibility);
-      window.removeEventListener("pagehide", handlePageHide);
-      remove(ref(db, `presence/${sessionId}`)).catch(() => {});
-    };
-  }, [
-    authReady,
-    routeKind,
-    currentUser,
-    consentChoice,
-    sessionId,
-    stopGpsWatch,
-    writeMainScreenLocation,
-  ]);
-
-  const handleShareApprox = async () => {
-    setLocBusy(true);
-    setConsentChoice("ip");
-    safeStorageSet(window.sessionStorage, STORAGE_KEYS.consent, "ip");
-    const ipLoc = await fetchApproxIpLocation();
-    await writeMainScreenLocation(ipLoc);
-    setLocBusy(false);
-  };
-
-  const handleShareGps = () => {
-    if (!("geolocation" in navigator)) {
-      notify("Geolocation is unavailable in this browser.", "error");
-      return;
-    }
-    setLocBusy(true);
-    const handlePos = async (pos) => {
-      if (!isMainRoute() || currentUser) return;
-      const lat = Number(pos.coords.latitude.toFixed(6));
-      const lng = Number(pos.coords.longitude.toFixed(6));
-      const accuracy = Math.round(pos.coords.accuracy);
-      const address = await reverseGeocode(lat, lng);
-      setConsentChoice("gps");
-      safeStorageSet(window.sessionStorage, STORAGE_KEYS.consent, "gps");
-      await writeMainScreenLocation({
-        source: "GPS",
-        location: address,
-        lat,
-        lng,
-        accuracy,
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
-      });
-      setLocBusy(false);
-    };
-
-    navigator.geolocation.getCurrentPosition(
-      handlePos,
-      () => {
-        setLocBusy(false);
-        notify("Location permission declined.", "error");
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-    );
-
-    if (gpsWatchRef.current === null) {
-      gpsWatchRef.current = navigator.geolocation.watchPosition(
-        (pos) => {
-          const prev = latestLocationRef.current;
-          if (!prev || prev.source !== "GPS") return;
-          const dLat = Math.abs(pos.coords.latitude - (prev.lat || 0));
-          const dLng = Math.abs(pos.coords.longitude - (prev.lng || 0));
-          if (
-            dLat > 0.0003 ||
-            dLng > 0.0003 ||
-            (prev.accuracy && pos.coords.accuracy < prev.accuracy - 15)
-          ) {
-            handlePos(pos);
-          }
-        },
-        () => {},
-        { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 }
-      );
-    }
-  };
-
-  const handleStopLocation = () => {
-    stopGpsWatch();
-    latestLocationRef.current = null;
-    setShareMode("off");
-    setConsentChoice("off");
-    safeStorageSet(window.sessionStorage, STORAGE_KEYS.consent, "off");
-    if (db) {
-      remove(ref(db, `presence/${sessionId}`)).catch(() => {});
-      remove(ref(db, `locationHistory/${visitId}`)).catch(() => {});
-    }
-  };
-
-  // Admin live listeners
-  useEffect(() => {
-    if (!isFirebaseConfigured || !db || !currentUser || routeKind !== "admin") {
-      setPresenceRaw(null);
-      setHistoryRaw(null);
-      return;
-    }
-
-    const unsubPresence = onValue(
-      ref(db, "presence"),
-      (snap) => {
-        setPresenceRaw(snap.val());
-        setPresenceError("");
-      },
-      (err) => setPresenceError(`Cannot read active visitors (${err.code}).`)
-    );
-
-    const unsubHistory = onValue(
-      ref(db, "locationHistory"),
-      (snap) => {
-        setHistoryRaw(snap.val());
-        setHistoryError("");
-      },
-      (err) => setHistoryError(`Cannot read visit history (${err.code}).`)
-    );
-
-    return () => {
-      unsubPresence();
-      unsubHistory();
-    };
-  }, [currentUser, routeKind]);
 
   const handleToggleAmbient = () => {
     setAmbientEnabled((prev) => {
@@ -1366,49 +1128,6 @@ export default function App() {
     );
   };
 
-  const handleDeleteHistoryItem = async (id) => {
-    if (!db) return;
-    try {
-      await remove(ref(db, `locationHistory/${id}`));
-    } catch (err) {
-      notify(`Delete failed: ${err.message}`, "error");
-    }
-  };
-
-  const handleClearHistory = async () => {
-    if (!db) return;
-    setConfirmState(null);
-    try {
-      await remove(ref(db, "locationHistory"));
-      notify("Visit history cleared.");
-    } catch (err) {
-      notify(`Failed to clear history: ${err.message}`, "error");
-    }
-  };
-
-  const handleCopyCoords = async (text, key) => {
-    const ok = await copyToClipboard(text);
-    if (ok) {
-      setCopiedKey(key);
-      notify("Coordinates copied.");
-      setTimeout(() => setCopiedKey((c) => (c === key ? "" : c)), 1600);
-    }
-  };
-
-  const activeEntries = useMemo(() => {
-    if (!presenceRaw) return [];
-    return Object.entries(presenceRaw)
-      .filter(([, item]) => isMainScreenRecord(item))
-      .sort((a, b) => (b[1]?.joinedAt || 0) - (a[1]?.joinedAt || 0));
-  }, [presenceRaw]);
-
-  const historyEntries = useMemo(() => {
-    if (!historyRaw) return [];
-    return Object.entries(historyRaw)
-      .filter(([, item]) => isMainScreenRecord(item))
-      .sort((a, b) => (b[1]?.joinedAt || 0) - (a[1]?.joinedAt || 0));
-  }, [historyRaw]);
-
   const detectedSource = detectSourceType(urlInput.trim());
   const adminInitial = (currentUser?.email?.[0] || "A").toUpperCase();
 
@@ -1437,17 +1156,6 @@ export default function App() {
 
               <div className="flex items-center gap-2 ml-auto">
                 {routeKind === "main" && authReady && !currentUser && <ViewerPhotoReview />}
-                {routeKind === "main" && !currentUser && shareMode !== "off" && (
-                  <button
-                    type="button"
-                    onClick={handleStopLocation}
-                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-full text-xs font-medium border bg-zinc-900/80 border-zinc-700 text-zinc-200 hover:text-white transition cursor-pointer"
-                  >
-                    <MapPin className="w-3.5 h-3.5 text-emerald-400" />
-                    Stop Sharing
-                  </button>
-                )}
-
                 <button
                   type="button"
                   onClick={handleToggleAmbient}
@@ -1479,45 +1187,7 @@ export default function App() {
 
 
 
-            {routeKind === "main" &&
-              authReady &&
-              !currentUser &&
-              consentChoice === "prompt" && (
-                <div className="mt-1 flex items-center justify-between gap-3 flex-wrap rounded-xl bg-zinc-900/90 border border-zinc-800 px-4 py-2.5 text-xs text-zinc-300">
-                  <span className="inline-flex items-center gap-2">
-                    <MapPin className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" />
-                    Optional: share your location with this stream&apos;s visitor list.
-                  </span>
-                  <div className="flex items-center gap-2 ml-auto">
-                    <button
-                      type="button"
-                      disabled={locBusy}
-                      onClick={handleShareGps}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1877F2] hover:bg-[#166FE5] text-white font-semibold disabled:opacity-50 transition cursor-pointer"
-                    >
-                      <Navigation className="w-3 h-3" />
-                      {locBusy ? "Checking..." : "Exact GPS"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={locBusy}
-                      onClick={handleShareApprox}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-medium disabled:opacity-50 transition cursor-pointer"
-                    >
-                      <Globe className="w-3 h-3" />
-                      Approx City
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleStopLocation}
-                      aria-label="Decline location sharing"
-                      className="p-1.5 rounded-lg text-zinc-400 hover:text-white transition cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )}
+            {routeKind === "main" && <ViewerCountOptIn />}
           </div>
         </main>
       )}
@@ -1617,7 +1287,7 @@ export default function App() {
                     id: "visitors",
                     label: "Visitors",
                     icon: MapPin,
-                    badge: activeEntries.length,
+                    badge: 0,
                   },
                   { id: "video", label: "Video", icon: Video },
                 ].map((tab) => {
@@ -1688,129 +1358,9 @@ export default function App() {
           <div className="w-full max-w-3xl mx-auto px-3 sm:px-4 py-5 space-y-4 flex-1">
             {adminTab === "visitors" && (
               <>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="bg-white rounded-xl border border-[#E4E6EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] p-4 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-[#E7F6EC] text-[#1B7A34] flex items-center justify-center shrink-0">
-                      <Users className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="text-2xl font-bold leading-none">
-                        {activeEntries.length}
-                      </div>
-                      <div className="text-xs text-[#65676B] mt-1">
-                        Online on /
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="bg-white rounded-xl border border-[#E4E6EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] p-4 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-[#E7F3FF] text-[#1877F2] flex items-center justify-center shrink-0">
-                      <History className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="text-2xl font-bold leading-none">
-                        {historyEntries.length}
-                      </div>
-                      <div className="text-xs text-[#65676B] mt-1">
-                        Saved Visits
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-xl border border-[#E4E6EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] p-4">
-                  <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-[#E4E6EB]">
-                    <div className="flex items-center gap-2">
-                      <span className="w-8 h-8 rounded-full bg-[#E7F6EC] text-[#1B7A34] flex items-center justify-center">
-                        <MapPin className="w-4 h-4" />
-                      </span>
-                      <h2 className="text-[15px] font-bold">Active Visitors</h2>
-                    </div>
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#E7F6EC] text-[#1B7A34]">
-                      <span className="w-2 h-2 rounded-full bg-[#31A24C]" />
-                      {presenceError ? "Rule needed" : `${activeEntries.length} Online`}
-                    </span>
-                  </div>
-
-                  {presenceError ? (
-                    <div className="p-3.5 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#B91C1C]">
-                      {presenceError}
-                    </div>
-                  ) : activeEntries.length === 0 ? (
-                    <div className="py-7 text-center text-sm text-[#65676B] bg-[#F7F8FA] rounded-xl border border-dashed border-[#CED0D4]">
-                      No active visitors on the main screen.
-                    </div>
-                  ) : (
-                    <div className="space-y-2 max-h-[300px] overflow-y-auto">
-                      {activeEntries.map(([id, member]) => (
-                        <VisitorRow
-                          key={id}
-                          id={id}
-                          item={member}
-                          isOnline
-                          timeText={formatElapsed(member?.joinedAt, nowTick)}
-                          copiedKey={copiedKey}
-                          onCopy={handleCopyCoords}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
-
+                <AdminViewerCounts />
                 <LocalGpsTest />
                 <AdminPhotoReview />
-
-                <div className="bg-white rounded-xl border border-[#E4E6EB] shadow-[0_1px_2px_rgba(0,0,0,0.04)] p-4">
-                  <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-[#E4E6EB]">
-                    <div className="flex items-center gap-2">
-                      <span className="w-8 h-8 rounded-full bg-[#E7F3FF] text-[#1877F2] flex items-center justify-center">
-                        <History className="w-4 h-4" />
-                      </span>
-                      <h2 className="text-[15px] font-bold">Visit History</h2>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!historyRaw || Object.keys(historyRaw).length === 0}
-                      onClick={() =>
-                        setConfirmState({
-                          title: "Clear history?",
-                          message: "Delete all saved location history records.",
-                          confirmLabel: "Clear",
-                          action: handleClearHistory,
-                        })
-                      }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#FEE2E2] hover:bg-[#FECACA] text-[#DC2626] disabled:opacity-40 cursor-pointer transition"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Clear
-                    </button>
-                  </div>
-
-                  {historyError ? (
-                    <div className="p-3.5 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#B91C1C]">
-                      {historyError}
-                    </div>
-                  ) : historyEntries.length === 0 ? (
-                    <div className="py-7 text-center text-sm text-[#65676B] bg-[#F7F8FA] rounded-xl border border-dashed border-[#CED0D4]">
-                      No saved visits yet.
-                    </div>
-                  ) : (
-                    <div className="space-y-2 max-h-[340px] overflow-y-auto">
-                      {historyEntries.map(([id, record]) => (
-                        <VisitorRow
-                          key={id}
-                          id={id}
-                          item={record}
-                          isOnline={false}
-                          timeText={formatDateTime(record?.joinedAt)}
-                          onDelete={handleDeleteHistoryItem}
-                          copiedKey={copiedKey}
-                          onCopy={handleCopyCoords}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
               </>
             )}
 
